@@ -225,8 +225,11 @@ def p6_hide_import(s, debug):
     lookup = '    const v1, 0x7f0a049d\n'   # R.id.not_registered_usb_content_viewer (3.6.2)
     listener = (f'    new-instance v3, {APP}/toppage/devicetab/controller/'
                 'UsbCameraConnectionController$bindView$1$2$1;\n')
-    if text.count(lookup) != 1 or text.count(listener) != 1 or \
-            not 0 < text.index(listener) - text.index(lookup) < 600:
+    if text.count(listener) != 1:
+        raise PatchError(f'{descriptor}: Import button binding not found')
+    lpos = text.index(listener)
+    kpos = text.rfind(lookup, 0, lpos)
+    if kpos < 0 or not 0 < lpos - kpos < 600:
         raise PatchError(f'{descriptor}: Import button binding not found')
     s.insert_before(
         descriptor, listener,
