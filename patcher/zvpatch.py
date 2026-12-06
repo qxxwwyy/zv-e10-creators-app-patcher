@@ -137,19 +137,19 @@ def p1_usb_model_whitelist(s, debug):
     s.insert_after(
         f'{APP}/usb/UsbSupportedCameraManager$set$deviceInfoUpdaterListener$1;',
         f'    invoke-static {{}}, {APP}/database/CloudInfoDb;->getSupportedCameraObject()Ljava/util/ArrayList;\n\n'
+        '    .line 43\n'
+        '    .line 44\n'
+        '    .line 45\n'
+        '    move-result-object v1\n\n'
         '    .line 46\n'
-        '    .line 47\n'
-        '    .line 48\n'
-        '    move-result-object v3\n\n'
-        '    .line 49\n'
-        '    invoke-direct {v2, v3}, Ljava/util/ArrayList;-><init>(Ljava/util/Collection;)V\n',
+        '    invoke-direct {v0, v1}, Ljava/util/ArrayList;-><init>(Ljava/util/Collection;)V\n',
         '\n    # ZVPATCH P1: treat the ZV-E10 as a USB-supported model\n'
-        f'    new-instance v3, {APP}/database/realm/SupportedCameraObject;\n\n'
-        f'    invoke-direct {{v3}}, {APP}/database/realm/SupportedCameraObject;-><init>()V\n\n'
-        '    const-string v4, "ZV-E10"\n\n'
-        f'    invoke-virtual {{v3, v4}}, {APP}/database/realm/SupportedCameraObject;->realmSet$modelName(Ljava/lang/String;)V\n\n'
-        '    invoke-virtual {v2, v3}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z\n\n'
-        + log_line(debug, 'v3', 'P1 ZV-E10 appended to the USB supported-model list'))
+        f'    new-instance v1, {APP}/database/realm/SupportedCameraObject;\n\n'
+        f'    invoke-direct {{v1}}, {APP}/database/realm/SupportedCameraObject;-><init>()V\n\n'
+        '    const-string v3, "ZV-E10"\n\n'
+        f'    invoke-virtual {{v1, v3}}, {APP}/database/realm/SupportedCameraObject;->realmSet$modelName(Ljava/lang/String;)V\n\n'
+        '    invoke-virtual {v0, v1}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z\n\n'
+        + log_line(debug, 'v1', 'P1 ZV-E10 appended to the USB supported-model list'))
 
 
 def p2_usb_autoconnect_remote_control(s, debug):
@@ -172,17 +172,17 @@ def p3_device_tab_keep_session_mode(s, debug):
     descriptor = f'{APP}/toppage/devicetab/controller/FunctionModeController;'
     text, start, end = s.method_span(descriptor, '.method public final onResume()V\n')
     body = text[start:end]
-    branch = '    if-eqz v1, :cond_0\n'
+    anchor = f'    invoke-virtual {{v0}}, {CAMERA};->getFunctionMode(){MODE};\n'
     call = f'{APP}/camera/CameraConnector$EnumFunction;->CONTENTS_TRANSFER_PUSH:'
-    if body.count(call) != 1 or not 0 <= body.find(branch) < body.find(call):
+    if body.count(anchor) != 1 or body.count(call) != 1 or not 0 <= body.find(anchor) < body.find(call):
         raise PatchError(f'{descriptor}->onResume(): unexpected body')
     body = body.replace(
-        branch,
-        '    if-eqz v1, :cond_0\n\n'
+        anchor,
         '    # ZVPATCH P3: keep the session mode when the camera cannot transfer contents\n'
         f'    invoke-static {{v0}}, {COMPAT};->keepSessionMode({CAMERA};)Z\n\n'
-        '    move-result v1\n\n'
-        '    if-nez v1, :cond_0\n', 1)
+        '    move-result v2\n\n'
+        '    if-nez v2, :cond_0\n\n'
+        + anchor, 1)
     s.write(descriptor, text[:start] + body + text[end:])
 
 
@@ -200,7 +200,7 @@ def p4_usb_skip_device_log(s, debug):
 def p5_usb_camera_remote_control_only(s, debug):
     """Keep every USB PTP session of the camera object in remote-control mode."""
     camera = f'{APP}/camera/PtpUsbCamera;'
-    remote = f'{MODE};->REMOTE_CONTROL_MODE:{MODE}$REMOTE_CONTROL_MODE;'
+    remote = f'{MODE};->REMOTE_CONTROL_MODE:{MODE};'
     s.insert_after(
         camera,
         f'.method public final initialize({MODE};Ljava/lang/Runnable;)V\n    .locals 3\n',
@@ -208,7 +208,7 @@ def p5_usb_camera_remote_control_only(s, debug):
         f'    sget-object p1, {remote}\n\n')
     s.insert_after(
         camera,
-        f'.method public final declared-synchronized switchFunctionMode({MODE};)Z\n    .locals 8\n',
+        f'.method public final declared-synchronized switchFunctionMode({MODE};)Z\n    .locals 7\n',
         '\n    # ZVPATCH P5: never leave remote-control mode on USB\n'
         f'    sget-object v0, {remote}\n\n'
         '    if-eq p1, v0, :zv_remote\n\n'
@@ -222,7 +222,7 @@ def p6_hide_import(s, debug):
     """Hide the [Import] button on the USB camera card."""
     descriptor = f'{APP}/toppage/devicetab/controller/UsbCameraConnectionController;'
     text = s.read(descriptor)
-    lookup = '    const v1, 0x7f0a0494\n'   # R.id.not_registered_usb_content_viewer
+    lookup = '    const v1, 0x7f0a049d\n'   # R.id.not_registered_usb_content_viewer (3.6.2)
     listener = (f'    new-instance v3, {APP}/toppage/devicetab/controller/'
                 'UsbCameraConnectionController$bindView$1$2$1;\n')
     if text.count(lookup) != 1 or text.count(listener) != 1 or \
@@ -244,7 +244,7 @@ def p7_wifi_support(s, debug):
     # camera-initiated transfer. zv.ZvWifiCompat holds both tests.
     s.insert_after(
         f'{DD};',
-        f'.method public final getControlModel(){APP}/camera/EnumControlModel;\n    .locals 5\n',
+        f'.method public final getControlModel(){APP}/camera/EnumControlModel;\n    .locals 4\n',
         '\n    # ZVPATCH P7: list the ZV-E10 (it reports ServerVersion 3.00)\n'
         f'    invoke-static {{p0}}, {COMPAT};->isZvE10({DD};)Z\n\n'
         '    move-result v0\n\n'
@@ -255,9 +255,9 @@ def p7_wifi_support(s, debug):
         '    :zv_not_zve10\n')
     s.replace_count(
         f'{APP}/toppage/devicetab/wificonnect/SearchedDeviceListController$selectedConnectDevice$1;',
-        f'    invoke-virtual {{v0}}, {DID};->isContentsTransferAvailable()Z\n',
+        f'    invoke-virtual {{p0}}, {DID};->isContentsTransferAvailable()Z\n',
         '    # ZVPATCH P7: in PC Remote mode the ZV-E10 reports no media server\n'
-        f'    invoke-static {{v0}}, {COMPAT};->isContentsTransferAvailable({DID};)Z\n', 1)
+        f'    invoke-static {{p0}}, {COMPAT};->isContentsTransferAvailable({DID};)Z\n', 1)
     camera = f'{APP}/camera/PtpIpCamera;'
     s.insert_at_body_start(
         camera,
@@ -267,7 +267,7 @@ def p7_wifi_support(s, debug):
         '    move-result-object p1\n\n')
     s.insert_after(
         camera,
-        f'.method public final declared-synchronized switchFunctionMode({MODE};)Z\n    .locals 7\n',
+        f'.method public final declared-synchronized switchFunctionMode({MODE};)Z\n    .locals 6\n',
         '\n    # ZVPATCH P7: a PC Remote session never leaves remote-control mode\n'
         f'    invoke-static {{p0, p1}}, {COMPAT};->refuseSwitch({CAMERA};{MODE};)Z\n\n'
         '    move-result v0\n\n'

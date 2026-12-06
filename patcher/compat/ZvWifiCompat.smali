@@ -2,15 +2,11 @@
 .super Ljava/lang/Object;
 .source "ZvWifiCompat.java"
 
-# ZV-E10 over Wi-Fi. The camera's DID.xml reports X_ServerVersion 3.00, which Creators' App treats as
-# "not a supported camera". In PC Remote mode it also reports MediaServerSupport DISABLE and exposes no
-# storage; in Send to Smartphone mode it reports ENABLE and pushes camera-selected images. These
-# helpers recognise the ZV-E10 (model name + PTP versions present), let the one-time Wi-Fi path accept
-# it, and keep a PC Remote session in remote-control mode.
+# ZV-E10 over Wi-Fi (adapted for Creators' App 3.6.2 using public getters).
 
 
 .method public static isPcRemote(Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;)Z
-    .locals 2
+    .locals 1
 
     invoke-static {p0}, Lzv/ZvWifiCompat;->isZvE10(Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;)Z
 
@@ -18,13 +14,17 @@
 
     if-eqz v0, :zv_no
 
-    iget-object v0, p0, Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;->mDidXml:Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;->getDigitalImagingDescription()Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;
 
-    iget-object v0, v0, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->mMediaServerSupport:Ljp/co/sony/ips/portalapp/common/device/did/EnumMediaServerSupport;
+    move-result-object v0
 
-    sget-object v1, Ljp/co/sony/ips/portalapp/common/device/did/EnumMediaServerSupport;->ENABLE:Ljp/co/sony/ips/portalapp/common/device/did/EnumMediaServerSupport;
+    if-eqz v0, :zv_no
 
-    if-eq v0, v1, :zv_no
+    invoke-virtual {v0}, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->isMediaServerSupportEnabled()Z
+
+    move-result v0
+
+    if-nez v0, :zv_no
 
     const/4 v0, 0x1
 
@@ -53,7 +53,9 @@
 
     if-eqz v0, :zv_no
 
-    iget-object v0, p0, Ljp/co/sony/ips/portalapp/camera/BaseCamera;->mDdXml:Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/camera/BaseCamera;->getDeviceDescription()Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;
+
+    move-result-object v0
 
     invoke-static {v0}, Lzv/ZvWifiCompat;->isPcRemote(Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;)Z
 
@@ -75,7 +77,9 @@
 
     if-eqz p0, :zv_no
 
-    iget-object v1, p0, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->mPtpVersions:Ljava/lang/String;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->getPtpVersions()Ljava/lang/String;
+
+    move-result-object v1
 
     invoke-static {v1}, Landroid/text/TextUtils;->isEmpty(Ljava/lang/CharSequence;)Z
 
@@ -83,11 +87,15 @@
 
     if-nez v1, :zv_no
 
-    iget-object p0, p0, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->mDeviceInfo:Ljp/co/sony/ips/portalapp/common/device/did/DeviceInfo;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->getDeviceInfo()Ljp/co/sony/ips/portalapp/common/device/did/DeviceInfo;
+
+    move-result-object p0
 
     if-eqz p0, :zv_no
 
-    iget-object p0, p0, Ljp/co/sony/ips/portalapp/common/device/did/DeviceInfo;->mModelName:Ljava/lang/String;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/common/device/did/DeviceInfo;->getModelName()Ljava/lang/String;
+
+    move-result-object p0
 
     const-string v1, "ZV-E10"
 
@@ -106,7 +114,9 @@
 
     if-eqz p0, :zv_no
 
-    iget-object p0, p0, Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;->mDidXml:Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;->getDigitalImagingDescription()Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;
+
+    move-result-object p0
 
     invoke-static {p0}, Lzv/ZvWifiCompat;->isZvE10(Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;)Z
 
@@ -128,7 +138,9 @@
     return v0
 
     :zv_other
-    iget-object p0, p0, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->mDeviceInfo:Ljp/co/sony/ips/portalapp/common/device/did/DeviceInfo;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/common/device/did/DigitalImagingDescription;->getDeviceInfo()Ljp/co/sony/ips/portalapp/common/device/did/DeviceInfo;
+
+    move-result-object p0
 
     invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/common/device/did/DeviceInfo;->isUxpSupported()Z
 
@@ -159,7 +171,9 @@
 .method public static functionMode(Ljp/co/sony/ips/portalapp/camera/BaseCamera;Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;)Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;
     .locals 1
 
-    iget-object v0, p0, Ljp/co/sony/ips/portalapp/camera/BaseCamera;->mDdXml:Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/camera/BaseCamera;->getDeviceDescription()Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;
+
+    move-result-object v0
 
     invoke-static {v0}, Lzv/ZvWifiCompat;->isPcRemote(Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;)Z
 
@@ -167,7 +181,7 @@
 
     if-eqz v0, :zv_other
 
-    sget-object p1, Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;->REMOTE_CONTROL_MODE:Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode$REMOTE_CONTROL_MODE;
+    sget-object p1, Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;->REMOTE_CONTROL_MODE:Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;
 
     :zv_other
     return-object p1
@@ -176,7 +190,9 @@
 .method public static refuseSwitch(Ljp/co/sony/ips/portalapp/camera/BaseCamera;Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;)Z
     .locals 1
 
-    iget-object v0, p0, Ljp/co/sony/ips/portalapp/camera/BaseCamera;->mDdXml:Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;
+    invoke-virtual {p0}, Ljp/co/sony/ips/portalapp/camera/BaseCamera;->getDeviceDescription()Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;
+
+    move-result-object v0
 
     invoke-static {v0}, Lzv/ZvWifiCompat;->isPcRemote(Ljp/co/sony/ips/portalapp/common/device/DeviceDescription;)Z
 
@@ -184,7 +200,7 @@
 
     if-eqz v0, :zv_allow
 
-    sget-object v0, Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;->REMOTE_CONTROL_MODE:Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode$REMOTE_CONTROL_MODE;
+    sget-object v0, Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;->REMOTE_CONTROL_MODE:Ljp/co/sony/ips/portalapp/ptpip/base/transaction/EnumFunctionMode;
 
     if-eq p1, v0, :zv_allow
 
