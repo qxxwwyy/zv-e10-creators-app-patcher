@@ -1,0 +1,170 @@
+name: Build ZV-E10 Patched Creators' App
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag containing input APK/XAPK'
+        required: true
+        default: 'build-input'
+      input_asset:
+        description: 'Asset filename in the release'
+        required: true
+        default: 'creators_app_v3.6.2.apk'
+      version_label:
+        description: 'App version label for output filename'
+        required: true
+        default: '3.6.2'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout patcher
+        uses: actions/checkout@v4
+
+      - name: Setup apktool 3.0.3
+        run: |
+          curl -fsSL -o /tmp/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
+          java -version
+          python3 --version
+          ls -la "$ANDROID_HOME/build-tools"
+
+      - name: Download input APK from draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p work/input out
+          gh release download "${{ inputs.release_tag }}" -p "${{ inputs.input_asset }}" -D work/input
+          ls -lh work/input
+          sha256sum "work/input/${{ inputs.input_asset }}"
+
+      - name: Decode APK (code only)
+        run: |
+          java -Xmx4g -jar /tmp/apktool.jar d -r -f -o work/decoded "work/input/${{ inputs.input_asset }}"
+
+      - name: Apply ZV-E10 patches (release)
+        id: patch
+        continue-on-error: true
+        run: |
+          python3 patcher/zvpatch.py work/decoded release
+
+      - name: Collect smali diagnostics on patch failure
+        if: steps.patch.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import os, shutil, sys, importlib.util
+          sys.path.insert(0, 'patcher')
+          import zvpatch
+
+          root = 'work/decoded'
+          smali = zvpatch.Smali(root)
+          os.makedirs('diag', exist_ok=True)
+
+          # Check each functional patch independently on fresh read (dry test by catching errors)
+          APP = zvpatch.APP
+          targets = [
+              f'{APP}/usb/UsbSupportedCameraManager$set$deviceInfoUpdaterListener$1;',
+              f'{APP}/usb/UsbSupportedCameraManager;',
+              f'{APP}/usb/statemachine/UsbInsertedState;',
+              f'{APP}/usb/statemachine/UsbInsertedState$onEnter$1$1;',
+              f'{APP}/toppage/devicetab/controller/FunctionModeController;',
+              f'{APP}/ptpip/PtpUsbClient;',
+              f'{APP}/camera/PtpUsbCamera;',
+              f'{APP}/toppage/devicetab/controller/UsbCameraConnectionController;',
+              f'{APP}/common/device/DeviceDescription;',
+              f'{APP}/toppage/devicetab/wificonnect/SearchedDeviceListController$selectedConnectDevice$1;',
+              f'{APP}/toppage/devicetab/wificonnect/SearchedDeviceListController;',
+              f'{APP}/camera/PtpIpCamera;',
+              f'{APP}/ptpip/PtpIpClient;',
+              f'{APP}/common/device/did/DeviceInfo;',
+              f'{APP}/ptp/remotecontrol/controller/liveview/LiveviewScreenController;',
+          ]
+
+          for desc in targets:
+              if desc in smali.index:
+                  src = smali.index[desc]
+                  out_name = desc.strip('L;').replace('/', '__') + '.smali'
+                  shutil.copyfile(src, os.path.join('diag', out_name))
+                  print(f'FOUND: {desc} -> {out_name}')
+              else:
+                  print(f'MISSING: {desc}')
+                  # Search similar class names
+                  stem = desc.split('/')[-1].split('$')[0].rstrip(';')
+                  matches = [k for k in smali.index if stem in k]
+                  for m in sorted(matches)[:10]:
+                      print(f'  similar: {m}')
+                      out_name = m.strip('L;').replace('/', '__') + '.smali'
+                      shutil.copyfile(smali.index[m], os.path.join('diag', out_name))
+
+          # Find R$id entry for not_registered_usb_content_viewer
+          for desc, path in smali.index.items():
+              if desc.endswith('/R$id;'):
+                  with open(path, encoding='utf-8') as fh:
+                      for line in fh:
+                          if 'not_registered_usb_content_viewer' in line:
+                              print(f'R$id match in {desc}: {line.strip()}')
+
+          # Test all 9 patches individually to list every failure
+          for fn in [
+              zvpatch.p1_usb_model_whitelist,
+              zvpatch.p2_usb_autoconnect_remote_control,
+              zvpatch.p3_device_tab_keep_session_mode,
+              zvpatch.p4_usb_skip_device_log,
+              zvpatch.p5_usb_camera_remote_control_only,
+              zvpatch.p6_hide_import,
+              zvpatch.p7_wifi_support,
+              zvpatch.p8_camera_initiated_transfer,
+              zvpatch.p9_start_live_view,
+          ]:
+              try:
+                  fn(smali, False)
+                  print(f'PATCH_TEST [ok] {fn.__name__}')
+              except Exception as e:
+                  print(f'PATCH_TEST [fail] {fn.__name__}: {e}')
+          PY
+
+      - name: Upload diagnostics on failure
+        if: steps.patch.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: smali-diag
+          path: diag/
+
+      - name: Fail if patching failed
+        if: steps.patch.outcome == 'failure'
+        run: exit 1
+
+      - name: Rebuild, align, and sign APK
+        run: |
+          java -Xmx4g -jar /tmp/apktool.jar b -o work/release-unsigned.apk work/decoded
+
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+
+          KEYSTORE=out/zvpatch-signing.jks
+          KEY_ALIAS=zvpatch
+          KS_PASS=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore "$KEYSTORE" -storepass "$KS_PASS" -keypass "$KS_PASS" \
+            -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=zvpatch local build"
+          printf '%s\n' "$KS_PASS" > out/zvpatch-signing.pass
+
+          OUT_APK="out/CreatorsApp_${{ inputs.version_label }}_ZV-E10_release.apk"
+          "$ZIPALIGN" -f -p 4 work/release-unsigned.apk work/release-aligned.apk
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
+            --ks-key-alias "$KEY_ALIAS" --out "$OUT_APK" work/release-aligned.apk
+          "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+          ls -lh out/
+          sha256sum "$OUT_APK"
+
+      - name: Upload patched APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zv-e10-patched-apk
+          path: out/
+          compression-level: 0
